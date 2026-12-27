@@ -1,52 +1,55 @@
-# API de produits avec Express, MongoDB et Redis
+# TP Redis – API de produits avec Express et MongoDB
 
-Cette API importe le catalogue DummyJSON dans MongoDB. Redis conserve chaque page pendant cinq minutes pour accélérer les lectures suivantes.
+Cette API importe les produits de [DummyJSON](https://dummyjson.com/products) dans MongoDB. Redis met en cache chaque page de résultats pendant cinq minutes.
 
-## Démarrage local
+## Prérequis
 
-Installer Node.js 22 ou supérieur et Docker avec Compose. Dans le dossier du projet, exécuter les commandes suivantes.
+- Node.js 22 ou supérieur et npm
+- MongoDB en local sur le port `27017`
+- Redis en local sur le port `6379`
 
-```sh
-docker compose up -d
-npm ci
+## Installation et démarrage
+
+Démarrez MongoDB et Redis sur votre machine, puis exécutez ces commandes dans un terminal.
+
+```bash
+git clone https://github.com/KhalidElhamidi/TP-Redis.git
+cd TP-Redis
+npm install
 npm start
 ```
 
-Si MongoDB et Redis fonctionnent déjà sur les ports locaux par défaut, ignorer la première commande.
+L’API écoute sur `http://localhost:3000`. Vous pouvez tester les deux routes directement dans votre navigateur.
 
-## Essai dans un deuxième terminal
+## Endpoints
 
-```sh
-curl -X POST http://localhost:3000/seed/products
-curl "http://localhost:3000/products?limit=2&skip=5"
-curl "http://localhost:3000/products?limit=2&skip=5"
-```
+### 1. Importer les produits
 
-### Import
+[GET /seed/products](http://localhost:3000/seed/products)
 
-`POST /seed/products` charge [tous les produits](https://dummyjson.com/products?limit=0). La route accepte aussi GET pour un essai dans le navigateur. Un index unique sur `id` et des opérations MongoDB avec `upsert` et `$setOnInsert` préservent les produits existants. La réponse indique le nombre de produits reçus (`total`), ajoutés (`inserted`) et déjà présents (`existing`). Un nouvel ajout invalide les anciennes pages en changeant la version des clés Redis.
+L’API récupère tout le catalogue DummyJSON et ajoute uniquement les produits dont l’identifiant est absent de MongoDB. Relancez l’import pour vérifier que `inserted` vaut `0` si le catalogue est inchangé. Cette route accepte aussi la méthode `POST`.
 
-### Consultation
+### 2. Consulter les produits
 
-`GET /products` renvoie les produits par identifiant croissant. Les paramètres sont des entiers non négatifs. Une valeur incorrecte entraîne une réponse HTTP 400.
+[GET /products?limit=10&skip=0](http://localhost:3000/products?limit=10&skip=0)
 
-| Paramètre | Défaut | Rôle |
-| --- | --- | --- |
-| limit | 10 | Nombre maximal de produits. La valeur 0 renvoie tous les produits restants. |
-| skip | 0 | Nombre de produits à ignorer au début. |
+- `limit` fixe le nombre maximal de produits à renvoyer (10 par défaut).
+- `skip` indique le nombre de produits à ignorer (0 par défaut).
 
-La réponse contient `products`, `total`, `limit`, `skip`, `cache` et `duration`. Pour une URL absente du cache, MongoDB fournit la page (`MISS`). Une seconde lecture de la même URL avant expiration utilise Redis (`HIT`). L’ordre des paramètres fait partie de la clé. La durée en millisecondes est recalculée pour chaque requête côté serveur, avant sérialisation JSON. Les erreurs ne sont jamais mises en cache.
+Pour consulter la deuxième page de 10 produits, utilisez [GET /products?limit=10&skip=10](http://localhost:3000/products?limit=10&skip=10).
 
-## Configuration
+## Vérifier le cache Redis
 
-| Variable | Valeur par défaut |
+Ouvrez deux fois la même URL en moins de cinq minutes et comparez les champs de la réponse.
+
+| Champ | Signification |
 | --- | --- |
-| PORT | 3000 |
-| MONGODB_URI | mongodb://127.0.0.1:27017/catalog |
-| REDIS_URL | redis://127.0.0.1:6379 |
+| `cache: "MISS"` | La page était absente du cache. L’API a lu les produits dans MongoDB. |
+| `cache: "HIT"` | Redis a fourni la page déjà enregistrée. |
+| `duration` | Temps de traitement de la requête en millisecondes, recalculé à chaque appel. |
+
+Chaque URL possède sa propre entrée dans Redis. L’ajout de nouveaux produits invalide les pages précédemment enregistrées.
 
 ## Tests
 
-Avec les deux services locaux actifs, lancer `npm test`. Le test crée une base temporaire et utilise des clés Redis isolées. Il vérifie le double import, l’invalidation, la pagination, les réponses MISS puis HIT et le rejet d’un paramètre négatif. Il fonctionne sans accès à DummyJSON.
-
-Pour arrêter les services Docker, lancer `docker compose down`.
+Avec MongoDB et Redis en marche, lancez `npm test` pour vérifier l’import sans doublons, la pagination et le cache.
